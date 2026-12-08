@@ -11,10 +11,6 @@ Live build: https://mert-filinta-dev.github.io/neon-merge-defense/
 - **Web Audio constraints:** Both sound effects and the background synth loop are synthesized via `OscillatorNode` and `BiquadFilterNode`. Because browsers block audio before a user gesture, `AudioContext` creation is deferred until the first pointer or keyboard interaction, and listens to `CrazyGames.SDK.game.addSettingsChangeListener` for portal-level mute events.
 - **Portal asset constraints:** CrazyGames rejects cover PNGs containing an alpha channel (even fully opaque RGBA) and requires H.264 `yuv420p` silent MP4 preview clips in both 16:9 (`1920x1080`) and 2:3 (`1080x1620`). Cover assets in `covers/` are flattened to 24-bit RGB.
 
-## AI Usage Disclosure
-
-Built iteratively using AI coding assistants (Gemini / Claude via Antigravity) to prototype the single-file Canvas rendering loop, Web Audio synthesizer, and CrazyGames SDK v3 wrapper, then tested and debugged manually in Chrome DevTools against the CrazyGames QA tool.
-
 ## Controls
 
 - **Mouse / Touch:** Drag matching turrets onto each other to merge (or click two matching slots); drag to `SELL` to free a slot.
