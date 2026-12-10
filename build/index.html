@@ -3,7 +3,20 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Neon Merge Defense</title>
+<title>Neon Merge Defense — Play Free in Browser</title>
+<meta name="description" content="Merge + Idle Neon Tower Defense with 12 evolving turrets, synthwave audio & boss waves. Play instantly in your browser — zero install." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://mert-filinta-dev.github.io/neon-merge-defense/" />
+<meta property="og:title" content="Neon Merge Defense — 12 Evolving Turrets & Boss Waves" />
+<meta property="og:description" content="Merge + Idle Neon Tower Defense built by @OnePromptArcade. Play free in browser on desktop or mobile!" />
+<meta property="og:image" content="https://mert-filinta-dev.github.io/neon-merge-defense/covers/cover-landscape-1920x1080.png" />
+<meta property="og:image:width" content="1920" />
+<meta property="og:image:height" content="1080" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@OnePromptArcade" />
+<meta name="twitter:title" content="Neon Merge Defense — Play Free in Browser" />
+<meta name="twitter:description" content="12 evolving neon turrets, synthwave audio & boss waves. 0 install — play right now!" />
+<meta name="twitter:image" content="https://mert-filinta-dev.github.io/neon-merge-defense/covers/cover-landscape-1920x1080.png" />
 <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
 <style>
   :root {
@@ -254,7 +267,7 @@
   </button>
   <button class="dock-btn ad-boost" id="dropAdBtn" type="button">
     <span id="dropTitle">🎁 +LV.3</span>
-    <small>Watch Ad</small>
+    <small id="dropSub">💰 70</small>
   </button>
   <button class="dock-btn sell-zone" id="sellBtn" type="button" title="Drag a turret here or tap with selected turret to recycle for Gold">
     <span>♻️ SELL</span>
@@ -334,6 +347,12 @@
     sdk: null,
     playing: false,
     sdkMuted: false,
+    adsDisabled: params.get('secretSkipVideoAndFallback') === 'true' || params.get('testAds') === 'false',
+    hasAdblock: false,
+    adsUnavailable: false,
+    adsAvailable() {
+      return this.ready && !!this.sdk && !this.adsDisabled && !this.hasAdblock && !this.adsUnavailable;
+    },
     async init() {
       if (SHOWCASE) return;
       try {
@@ -341,6 +360,12 @@
           this.sdk = window.CrazyGames.SDK;
           await this.sdk.init();
           this.ready = true;
+          if (this.sdk.environment === 'disabled') this.adsDisabled = true;
+          try {
+            if (this.sdk.ad && typeof this.sdk.ad.hasAdblock === 'function') {
+              this.hasAdblock = !!(await this.sdk.ad.hasAdblock());
+            }
+          } catch (_) {}
           try {
             const settings = this.sdk.game.settings;
             if (settings && typeof settings.muteAudio === 'boolean') {
@@ -354,8 +379,11 @@
               }
             });
           } catch (_) {}
+          updateUI();
         }
-      } catch (_) {}
+      } catch (_) {
+        updateUI();
+      }
     },
     gameplayStart() {
       if (!this.ready || this.playing) return;
@@ -372,22 +400,32 @@
       try { this.sdk.game.happytime(); } catch (_) {}
     },
     requestAd(type, onDone, onError) {
-      if (!this.ready || !this.sdk || !this.sdk.ad) {
-        if (onDone) onDone();
+      if (adPending || adActive) return;
+      if (!this.ready || !this.sdk || !this.sdk.ad || (type === 'rewarded' && !this.adsAvailable())) {
+        if (type === 'midgame') { if (onDone) onDone(); }
+        else if (onError) onError();
         return;
       }
       const wasPlaying = this.playing;
-      adActive = true;
+      adPending = true;
       if (wasPlaying) this.gameplayStop();
       const finish = (ok) => {
+        adPending = false;
         adActive = false;
-        if (wasPlaying && !paused && !gameOver) this.gameplayStart();
+        syncAudioUI();
+        if (wasPlaying && !paused && !gameOver && !labModal.classList.contains('open') && !msgModal.classList.contains('open')) {
+          this.gameplayStart();
+        }
         if (ok) { if (onDone) onDone(); }
-        else { if (onError) onError(); else if (onDone && type === 'midgame') onDone(); }
+        else {
+          if (type === 'rewarded') { this.adsUnavailable = true; updateUI(); }
+          if (onError) onError();
+          else if (onDone && type === 'midgame') onDone();
+        }
       };
       try {
         this.sdk.ad.requestAd(type, {
-          adStarted: () => { adActive = true; },
+          adStarted: () => { adActive = true; syncAudioUI(); },
           adFinished: () => finish(true),
           adError: () => finish(false)
         });
@@ -401,6 +439,7 @@
   let ac = null;
   let userMuted = SHOWCASE || store.get('nmd_mute', '0') === '1';
   let adActive = false;
+  let adPending = false;
   let bgmTimer = null;
   let bgmStep = 0;
   function isMuted() { return userMuted || CG.sdkMuted || adActive; }
@@ -612,6 +651,9 @@
   function prestigeMult() { return 1 + cores * 0.25; }
   function spawnTier() { return Math.min(10, 1 + lab.spawn); }
   function buyCost() { return Math.min(9999999, Math.round(25 * Math.pow(1.22, buysCount) * Math.pow(1.65, lab.spawn))); }
+  function autoBoostCost() { return Math.max(90, Math.round(buyCost() * 2.0)); }
+  function speedBoostCost() { return Math.max(110, Math.round(buyCost() * 2.2)); }
+  function dropBoostCost() { return Math.max(125, Math.round(buyCost() * 2.6)); }
   function sellValue(lv) { return Math.max(10, Math.round(14 * Math.pow(1.75, lv - 1))); }
   function fmt(n) {
     if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
@@ -653,15 +695,21 @@
         const mins = Math.min(480, Math.floor((Date.now() - d.lastSeen) / 60000));
         if (mins >= 2) {
           const earned = Math.max(40, Math.round(mins * (20 + wave * 14) * (1 + lab.gold * 0.15) * prestigeMult()));
+          const offlineBtns = [
+            { label: `Collect 💰 ${fmt(earned)}`, cls: 'm-btn primary', fn: () => { gold += earned; closeModal(); if (started) CG.gameplayStart(); updateUI(); } }
+          ];
+          if (CG.adsAvailable()) {
+            offlineBtns.push({ label: `🎬 2x Gold (💰 ${fmt(earned * 2)})`, cls: 'm-btn gold', fn: () => {
+              CG.requestAd('rewarded',
+                () => { gold += earned * 2; sfx.bossDie(); closeModal(); if (started) CG.gameplayStart(); updateUI(); },
+                () => { gold += earned; addText('AD UNAVAILABLE — COLLECTED GOLD!', W / 2, gridY - 24, '#ffbe0b', 20); closeModal(); if (started) CG.gameplayStart(); updateUI(); }
+              );
+            }});
+          }
           showModal(
             '💤 Welcome Back!',
             `Your turrets guarded the grid for <b>${mins} min</b> and collected <b>💰 ${fmt(earned)}</b>!`,
-            [
-              { label: `Collect 💰 ${fmt(earned)}`, cls: 'm-btn', fn: () => { gold += earned; closeModal(); updateUI(); } },
-              { label: `🎬 2x Gold (💰 ${fmt(earned * 2)})`, cls: 'm-btn gold', fn: () => {
-                CG.requestAd('rewarded', () => { gold += earned * 2; sfx.bossDie(); closeModal(); updateUI(); }, () => { gold += earned; closeModal(); updateUI(); });
-              }}
-            ]
+            offlineBtns
           );
         }
       }
@@ -840,13 +888,30 @@
   function openSupplyCrate() {
     if (crateLeft <= 0) return;
     crateLeft = 0;
+    CG.gameplayStop();
     const baseGold = Math.max(80, Math.round((75 + wave * 55) * (1 + lab.gold * 0.15) * prestigeMult()));
     const megaLv = Math.min(12, spawnTier() + 2);
+    const resumeAfterCrate = () => { closeModal(); if (started && !paused && !gameOver) CG.gameplayStart(); saveGame(); updateUI(); };
+    if (!CG.adsAvailable()) {
+      showModal(
+        '📦 Cyber Supply Crate!',
+        `Emergency supply drop intercepted!<br/>Reward: <b>💰 ${fmt(baseGold * 2)} Gold</b>!`,
+        [
+          { label: `Claim 💰 ${fmt(baseGold * 2)}`, cls: 'm-btn gold', fn: () => {
+            gold += baseGold * 2; sfx.bossDie();
+            addText(`📦 SUPPLY CRATE! +💰${fmt(baseGold * 2)}`, W / 2, gridY - 24, '#ffbe0b', 23);
+            resumeAfterCrate();
+          }}
+        ]
+      );
+      updateUI();
+      return;
+    }
     showModal(
       '📦 Cyber Supply Crate!',
-      `Choose your instant reward:<br/><b>Free:</b> 💰 ${fmt(baseGold)} Gold<br/><b>Mega Crate:</b> 💰 ${fmt(baseGold * 3)} Gold + <b>Free Lv.${megaLv} Turret</b>!`,
+      `Choose your instant reward:<br/><b>Free:</b> 💰 ${fmt(baseGold)} Gold<br/><b>Mega Crate (Watch Ad):</b> 💰 ${fmt(baseGold * 3)} Gold + <b>Free Lv.${megaLv} Turret</b>!`,
       [
-        { label: `Open Free (💰 ${fmt(baseGold)})`, cls: 'm-btn', fn: () => { gold += baseGold; sfx.buy(); closeModal(); updateUI(); } },
+        { label: `Open Free (💰 ${fmt(baseGold)})`, cls: 'm-btn', fn: () => { gold += baseGold; sfx.buy(); resumeAfterCrate(); } },
         { label: `🎬 MEGA CRATE (3x + LV.${megaLv})`, cls: 'm-btn gold', fn: () => {
           CG.requestAd('rewarded', () => {
             gold += baseGold * 3;
@@ -857,8 +922,12 @@
             }
             sfx.bossDie();
             addText(`📦 MEGA CRATE! +💰${fmt(baseGold * 3)}`, W / 2, gridY - 24, '#ffbe0b', 24);
-            closeModal(); saveGame(); updateUI();
-          }, () => { gold += baseGold; closeModal(); updateUI(); });
+            resumeAfterCrate();
+          }, () => {
+            gold += baseGold;
+            addText(`📦 AD UNAVAILABLE — +💰${fmt(baseGold)}`, W / 2, gridY - 24, '#ffbe0b', 21);
+            resumeAfterCrate();
+          });
         }}
       ]
     );
@@ -893,7 +962,8 @@
     gameOver = true;
     CG.gameplayStop();
     const btns = [];
-    if (!usedRevive) {
+    const revGoldCost = Math.max(150, Math.round(buyCost() * 2));
+    if (!usedRevive && CG.adsAvailable()) {
       btns.push({
         label: '🎬 Revive + Clear Wave',
         cls: 'm-btn gold',
@@ -902,7 +972,22 @@
             usedRevive = true; gameOver = false; coreHp = maxCoreHp;
             enemies = []; waveQueue = []; buildWave(wave);
             closeModal(); CG.gameplayStart(); updateUI();
+          }, () => {
+            addText('AD UNAVAILABLE — TRY AGAIN LATER', W / 2, gridY - 24, '#ffbe0b', 20);
+            triggerGameOver();
           });
+        }
+      });
+    } else if (!usedRevive && gold >= revGoldCost) {
+      btns.push({
+        label: `⚡ Repair Core (💰 ${fmt(revGoldCost)})`,
+        cls: 'm-btn gold',
+        fn: () => {
+          if (gold < revGoldCost) return;
+          gold -= revGoldCost;
+          usedRevive = true; gameOver = false; coreHp = maxCoreHp;
+          enemies = []; waveQueue = []; buildWave(wave);
+          closeModal(); CG.gameplayStart(); saveGame(); updateUI();
         }
       });
     }
@@ -910,11 +995,13 @@
       label: '🔄 Retry Wave ' + wave,
       cls: 'm-btn primary',
       fn: () => {
-        CG.requestAd('midgame', () => {
+        const doRetry = () => {
           gameOver = false; usedRevive = false; coreHp = maxCoreHp;
           enemies = []; buildWave(wave);
           closeModal(); CG.gameplayStart(); updateUI();
-        });
+        };
+        if (CG.adsAvailable()) CG.requestAd('midgame', doRetry, doRetry);
+        else doRetry();
       }
     });
     showModal('💥 Core Breached!', `Reached <b>Wave ${wave}</b> (Best: Wave ${bestWave}).<br/>Your turrets &amp; Lab upgrades are safe!`, btns);
@@ -977,6 +1064,7 @@
     const aBtn = document.getElementById('adPrestigeBtn');
     pBtn.textContent = `ASCEND (+${gain} 💠)`;
     aBtn.textContent = `🎬 +50% (+${Math.ceil(gain * 1.5)} 💠)`;
+    aBtn.style.display = CG.adsAvailable() ? '' : 'none';
     pBtn.disabled = gain <= 0; aBtn.disabled = gain <= 0;
   }
 
@@ -990,7 +1078,7 @@
     sfx.bossDie(); CG.happytime(); saveGame(); updateUI();
   }
   document.getElementById('doPrestigeBtn').onclick = () => doAscend(1);
-  document.getElementById('adPrestigeBtn').onclick = () => CG.requestAd('rewarded', () => doAscend(1.5));
+  document.getElementById('adPrestigeBtn').onclick = () => CG.requestAd('rewarded', () => doAscend(1.5), () => { renderLabModal(); addText('AD UNAVAILABLE', W / 2, gridY - 24, '#ffbe0b', 20); });
 
   function setLabTab(which) {
     ['Upg', 'Codex', 'Prestige'].forEach((k) => {
@@ -1035,15 +1123,18 @@
     empBtn.classList.toggle('ready', empCharge >= 100);
     empBtn.disabled = empCharge < 100;
 
+    const adsOn = CG.adsAvailable();
     const autoBtn = document.getElementById('autoBtn');
     if (autoMergeSec > 0) {
       document.getElementById('autoTitle').textContent = '🤖 AUTO ON';
       document.getElementById('autoSub').textContent = Math.ceil(autoMergeSec) + 's left';
       autoBtn.classList.add('active');
+      autoBtn.disabled = false;
     } else {
       document.getElementById('autoTitle').textContent = '🤖 AUTO-MERGE';
-      document.getElementById('autoSub').textContent = 'Watch Ad (3m)';
+      document.getElementById('autoSub').textContent = adsOn ? '🎬 Watch Ad (3m)' : `💰 ${fmt(autoBoostCost())} (3m)`;
       autoBtn.classList.remove('active');
+      autoBtn.disabled = !adsOn && gold < autoBoostCost();
     }
 
     const boostBtn = document.getElementById('boostAdBtn');
@@ -1051,13 +1142,18 @@
       document.getElementById('boostTitle').textContent = '🚀 2x ON';
       document.getElementById('boostSub').textContent = Math.ceil(boostSec) + 's left';
       boostBtn.classList.add('active');
+      boostBtn.disabled = false;
     } else {
       document.getElementById('boostTitle').textContent = '🚀 2x BOOST';
-      document.getElementById('boostSub').textContent = 'Watch Ad (2m)';
+      document.getElementById('boostSub').textContent = adsOn ? '🎬 Watch Ad (2m)' : `💰 ${fmt(speedBoostCost())} (2m)`;
       boostBtn.classList.remove('active');
+      boostBtn.disabled = !adsOn && gold < speedBoostCost();
     }
 
+    const dropBtn = document.getElementById('dropAdBtn');
     document.getElementById('dropTitle').textContent = `🎁 +LV.${Math.min(12, spawnTier() + 2)}`;
+    document.getElementById('dropSub').textContent = adsOn ? '🎬 Watch Ad' : `💰 ${fmt(dropBoostCost())}`;
+    dropBtn.disabled = !slots.some((s) => s === null) || (!adsOn && gold < dropBoostCost());
     document.getElementById('sellSub').textContent = selectedSlot !== -1 && slots[selectedSlot] ? `+💰 ${fmt(sellValue(slots[selectedSlot].lv))}` : 'Drag here';
     document.getElementById('speedBtn').textContent = speedMult > 1 ? '1.5x' : '1x';
 
@@ -1148,33 +1244,58 @@
   document.getElementById('resetRunBtn').onclick = () => { setPaused(false); setupFreshGame(false); saveGame(); updateUI(); };
 
   document.getElementById('autoBtn').onclick = () => {
-    if (paused || gameOver) return;
-    CG.requestAd('rewarded', () => {
+    if (paused || gameOver || autoMergeSec > 0) return;
+    const activateAuto = () => {
       autoMergeSec = 180;
       addText('🤖 AUTO-MERGE DRONE ACTIVE!', W / 2, gridY - 24, '#38bdf8', 24);
-      sfx.upgrade(); updateUI();
-    });
+      sfx.upgrade(); saveGame(); updateUI();
+    };
+    if (CG.adsAvailable()) {
+      CG.requestAd('rewarded', activateAuto, () => addText('AD UNAVAILABLE — USE GOLD!', W / 2, gridY - 24, '#ffbe0b', 20));
+    } else {
+      const c = autoBoostCost();
+      if (gold < c) { addText('NEED MORE GOLD!', W / 2, gridY + gridH / 2, '#ffbe0b', 19); return; }
+      gold -= c; activateAuto();
+    }
   };
   document.getElementById('boostAdBtn').onclick = () => {
-    if (paused || gameOver) return;
-    CG.requestAd('rewarded', () => {
+    if (paused || gameOver || boostSec > 0) return;
+    const activateBoost = () => {
       boostSec = 120;
       addText('🚀 2x SPEED & GOLD!', W / 2, gridY - 24, '#ffbe0b', 25);
-      sfx.bossDie(); updateUI();
-    });
+      sfx.bossDie(); saveGame(); updateUI();
+    };
+    if (CG.adsAvailable()) {
+      CG.requestAd('rewarded', activateBoost, () => addText('AD UNAVAILABLE — USE GOLD!', W / 2, gridY - 24, '#ffbe0b', 20));
+    } else {
+      const c = speedBoostCost();
+      if (gold < c) { addText('NEED MORE GOLD!', W / 2, gridY + gridH / 2, '#ffbe0b', 19); return; }
+      gold -= c; activateBoost();
+    }
   };
   document.getElementById('dropAdBtn').onclick = () => {
     if (paused || gameOver) return;
     const emptyIdx = slots.findIndex((s) => s === null);
     if (emptyIdx === -1) { addText('FREE A SLOT FIRST!', W / 2, gridY + gridH / 2, '#ff6b9d', 21); return; }
-    CG.requestAd('rewarded', () => {
+    const grantDrop = () => {
+      const idx = slots.findIndex((s) => s === null);
+      if (idx === -1) return;
       const lv = Math.min(12, spawnTier() + 2);
-      slots[emptyIdx] = { lv, ang: -Math.PI / 2, cd: 0, recoil: 0, pop: 1.4 };
-      addBurst(slotCenter(emptyIdx).x, slotCenter(emptyIdx).y, TIERS[lv - 1].col, 24, 200);
-      addText(`🎁 FREE LV.${lv}!`, slotCenter(emptyIdx).x, slotCenter(emptyIdx).y - 24, '#ffbe0b', 23);
+      slots[idx] = { lv, ang: -Math.PI / 2, cd: 0, recoil: 0, pop: 1.4 };
+      addBurst(slotCenter(idx).x, slotCenter(idx).y, TIERS[lv - 1].col, 24, 200);
+      addText(`🎁 BONUS LV.${lv}!`, slotCenter(idx).x, slotCenter(idx).y - 24, '#ffbe0b', 23);
       sfx.merge(lv); saveGame(); updateUI();
-    });
+    };
+    if (CG.adsAvailable()) {
+      CG.requestAd('rewarded', grantDrop, () => addText('AD UNAVAILABLE — USE GOLD!', W / 2, gridY - 24, '#ffbe0b', 20));
+    } else {
+      const c = dropBoostCost();
+      if (gold < c) { addText('NEED MORE GOLD!', W / 2, gridY + gridH / 2, '#ffbe0b', 19); return; }
+      gold -= c; grantDrop();
+    }
   };
+
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !paused && !gameOver) { e.preventDefault(); buyTurret(); }
@@ -1190,7 +1311,7 @@
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
     lastNow = now; clock += rawDt;
 
-    if (!paused && !gameOver && !adActive && !labModal.classList.contains('open') && !msgModal.classList.contains('open')) {
+    if (!paused && !gameOver && !adActive && !adPending && !labModal.classList.contains('open') && !msgModal.classList.contains('open')) {
       const simMult = speedMult * (boostSec > 0 ? 1.55 : 1);
       const dt = rawDt * simMult;
 
